@@ -357,6 +357,30 @@
       `
       document.getElementById('article-overlay').classList.add('open')
     }
+    function openNoteArticle(url) {
+      const note = notesMap[url]
+      if (!note) return
+      const modal = document.getElementById('article-modal')
+      modal.innerHTML = `
+        ${note.image ? `<img class="article-modal-img" src="${note.image}" alt="" onerror="this.style.display='none'" />` : ''}
+        <div class="article-modal-body">
+          <div class="article-modal-meta">
+            <span class="news-source" style="background:#6366f1">${escHtml(note.source || 'Tersimpan')}</span>
+          </div>
+          <h2 class="article-modal-title">${escHtml(note.title || url)}</h2>
+          <a href="${escHtml(url)}" target="_blank" rel="noopener" class="read-more-btn">🔗 Buka Artikel Asli</a>
+          <div class="note-section">
+            <label class="note-label">📝 Catatan saya</label>
+            <textarea id="note-input" class="note-input" placeholder="Tulis catatanmu...">${escHtml(note.note || '')}</textarea>
+            <div class="note-actions">
+              <button class="btn-save-note" onclick="saveNote('${escHtml(url)}', '${escHtml(note.title || '')}', '${escHtml(note.image || '')}', '${escHtml(note.source || '')}')">💾 Simpan</button>
+              <button class="btn-del-note" onclick="deleteNote('${escHtml(url)}')">🗑 Hapus Catatan</button>
+            </div>
+          </div>
+        </div>
+      `
+      document.getElementById('article-overlay').classList.add('active')
+    }
 
     function closeArticle() {
       document.getElementById('article-overlay').classList.remove('open')
@@ -535,8 +559,34 @@
       const grid = document.getElementById('grid')
       const query = document.getElementById('search-input').value.toLowerCase().trim()
 
+      // Tab My Notes: tampil dari notesMap langsung, tidak bergantung allArticles
+      if (activeTab === 'notes') {
+        const noteEntries = Object.values(notesMap)
+        if (noteEntries.length === 0) {
+          grid.innerHTML = `<div class="state-msg"><span class="icon">📝</span>Belum ada catatan tersimpan.</div>`
+          return
+        }
+        grid.innerHTML = noteEntries.map((n, idx) => `
+          <div class="news-card" onclick="openNoteArticle('${escHtml(n.article_url)}')" style="position:relative;">
+            <div class="note-badge">📝 Ada catatan</div>
+            ${n.image ? `<div class="news-img-wrap"><img src="${n.image}" alt="" loading="lazy" onerror="this.parentElement.innerHTML='<div class=\\'news-img-placeholder\\'>📰</div>'" /></div>` : '<div class="news-img-wrap"><div class="news-img-placeholder">📰</div></div>'}
+            <div class="news-body">
+              <div class="news-meta">
+                <span class="news-source" style="background:#6366f1">${escHtml(n.source || 'Tersimpan')}</span>
+                <span class="news-time">📝 ${escHtml(n.note ? n.note.slice(0, 40) + (n.note.length > 40 ? '…' : '') : 'Ada catatan')}</span>
+              </div>
+              <div class="news-title">${escHtml(n.title || n.article_url)}</div>
+            </div>
+          </div>
+        `).join('')
+        window.currentFiltered = noteEntries.map(n => ({
+          title: n.title, link: n.article_url, desc: '', image: n.image,
+          date: n.created_at, source: n.source || 'unknown', category: 'all'
+        }))
+        return
+      }
+
       let filtered = allArticles.filter(a => {
-        if (activeTab === 'notes') return !!notesMap[a.link]
         if (!activeSources.has(a.source)) return false
         if (activeCategory !== 'all' && a.category !== activeCategory) return false
         if (query && !a.title.toLowerCase().includes(query) && !a.desc.toLowerCase().includes(query)) return false
@@ -544,12 +594,7 @@
       })
 
       if (filtered.length === 0) {
-        grid.innerHTML = `
-          <div class="state-msg">
-            <span class="icon">📭</span>
-            Tidak ada berita yang cocok. Coba kategori/sumber lain.
-          </div>
-        `
+        grid.innerHTML = `<div class="state-msg"><span class="icon">📭</span>Tidak ada berita yang cocok. Coba kategori/sumber lain.</div>`
         return
       }
 
