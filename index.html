@@ -358,28 +358,54 @@
       document.getElementById('article-overlay').classList.add('open')
     }
     function openNoteArticle(url) {
-      const note = notesMap[url]
-      if (!note) return
+      const n = notesMap[url]
+      if (!n) return
       const modal = document.getElementById('article-modal')
       modal.innerHTML = `
-        ${note.image ? `<img class="article-modal-img" src="${note.image}" alt="" onerror="this.style.display='none'" />` : ''}
+        ${n.image ? `<img class="article-modal-img" src="${n.image}" alt="" onerror="this.style.display='none'" />` : ''}
         <div class="article-modal-body">
           <div class="article-modal-meta">
-            <span class="news-source" style="background:#6366f1">${escHtml(note.source || 'Tersimpan')}</span>
+            <span class="news-source" style="background:#6366f1">${escHtml(n.source || 'Tersimpan')}</span>
+            <span class="news-cat">· Catatan</span>
           </div>
-          <h2 class="article-modal-title">${escHtml(note.title || url)}</h2>
-          <a href="${escHtml(url)}" target="_blank" rel="noopener" class="read-more-btn">🔗 Buka Artikel Asli</a>
+          <div class="article-modal-title">${escHtml(n.title || url)}</div>
+          <div class="article-modal-desc">${escHtml(n.description) || 'Tidak ada ringkasan tersedia.'}</div>
+          <div class="article-modal-actions">
+            <a class="btn-primary" href="${url}" target="_blank" rel="noopener noreferrer">📖 Baca Lengkap</a>
+            <button class="btn-secondary" onclick="closeArticle()">Tutup</button>
+          </div>
           <div class="note-section">
-            <label class="note-label">📝 Catatan saya</label>
-            <textarea id="note-input" class="note-input" placeholder="Tulis catatanmu...">${escHtml(note.note || '')}</textarea>
-            <div class="note-actions">
-              <button class="btn-save-note" onclick="saveNote('${escHtml(url)}', '${escHtml(note.title || '')}', '${escHtml(note.image || '')}', '${escHtml(note.source || '')}')">💾 Simpan</button>
-              <button class="btn-del-note" onclick="deleteNote('${escHtml(url)}')">🗑 Hapus Catatan</button>
+            <label>📝 Catatan Kamu</label>
+            <textarea id="note-textarea" placeholder="Tulis catatan tentang artikel ini...">${escHtml(n.note || '')}</textarea>
+            <div class="note-save-row">
+              <button class="btn-secondary" onclick="deleteNote('${url.replace(/'/g,"\\'")}')">🗑️ Hapus Catatan</button>
+              <button class="btn-primary" style="flex:none;" onclick="saveNoteFromMap('${url.replace(/'/g,"\\'")}')">💾 Simpan Catatan</button>
             </div>
           </div>
         </div>
       `
-      document.getElementById('article-overlay').classList.add('active')
+      document.getElementById('article-overlay').classList.add('open')
+    }
+
+    async function saveNoteFromMap(url) {
+      const n = notesMap[url]
+      if (!n) return
+      const note = document.getElementById('note-textarea').value.trim()
+      if (!note) { showToast('❌ Catatan kosong'); return }
+      const { data, error } = await supabase.from('notes').upsert({
+        article_url: url,
+        title: n.title,
+        source: n.source,
+        image: n.image,
+        description: n.description,
+        note,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'article_url' }).select().single()
+      if (error) { showToast('❌ Gagal simpan'); return }
+      notesMap[url] = data
+      showToast('✅ Catatan disimpan')
+      closeArticle()
+      render()
     }
 
     function closeArticle() {
@@ -396,6 +422,7 @@
         title: a.title,
         source: a.source,
         image: a.image,
+        description: a.desc,
         note,
         updated_at: new Date().toISOString()
       }, { onConflict: 'article_url' }).select().single()
@@ -559,30 +586,28 @@
       const grid = document.getElementById('grid')
       const query = document.getElementById('search-input').value.toLowerCase().trim()
 
-      // Tab My Notes: tampil dari notesMap langsung, tidak bergantung allArticles
       if (activeTab === 'notes') {
         const noteEntries = Object.values(notesMap)
         if (noteEntries.length === 0) {
           grid.innerHTML = `<div class="state-msg"><span class="icon">📝</span>Belum ada catatan tersimpan.</div>`
+          window.currentFiltered = []
           return
         }
-        grid.innerHTML = noteEntries.map((n, idx) => `
-          <div class="news-card" onclick="openNoteArticle('${escHtml(n.article_url)}')" style="position:relative;">
+        grid.innerHTML = noteEntries.map(n => `
+          <div class="news-card" onclick="openNoteArticle('${n.article_url.replace(/'/g,"\\'")}')" style="position:relative;cursor:pointer;">
             <div class="note-badge">📝 Ada catatan</div>
             ${n.image ? `<div class="news-img-wrap"><img src="${n.image}" alt="" loading="lazy" onerror="this.parentElement.innerHTML='<div class=\\'news-img-placeholder\\'>📰</div>'" /></div>` : '<div class="news-img-wrap"><div class="news-img-placeholder">📰</div></div>'}
             <div class="news-body">
               <div class="news-meta">
                 <span class="news-source" style="background:#6366f1">${escHtml(n.source || 'Tersimpan')}</span>
-                <span class="news-time">📝 ${escHtml(n.note ? n.note.slice(0, 40) + (n.note.length > 40 ? '…' : '') : 'Ada catatan')}</span>
+                <span class="news-cat">· Catatan</span>
               </div>
               <div class="news-title">${escHtml(n.title || n.article_url)}</div>
+              ${n.description ? `<div class="news-desc">${escHtml(n.description)}</div>` : ''}
             </div>
           </div>
         `).join('')
-        window.currentFiltered = noteEntries.map(n => ({
-          title: n.title, link: n.article_url, desc: '', image: n.image,
-          date: n.created_at, source: n.source || 'unknown', category: 'all'
-        }))
+        window.currentFiltered = []
         return
       }
 
@@ -655,6 +680,8 @@
     window.closeArticle = closeArticle
     window.saveNote = saveNote
     window.deleteNote = deleteNote
+    window.openNoteArticle = openNoteArticle
+    window.saveNoteFromMap = saveNoteFromMap
 
     // ─── INIT ─────────────────────────────────────────────────────────────────
     buildCategoryChips()
